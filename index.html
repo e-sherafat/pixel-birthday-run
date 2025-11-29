@@ -226,4 +226,5 @@ spawnItems();
 let started=false; ['touchstart','mousedown','keydown'].forEach(ev=>{window.addEventListener(ev,function startOnce(){if(!started){ensureAudio(); popSound(); started=true;} window.removeEventListener(ev,startOnce);});});
 </script>
 </body>
+
 </html>
