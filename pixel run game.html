@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="fa">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Pixel Birthday Run</title>
+<style>
+  :root{--bg1:#0b1220;--bg2:#132032;--ui:#ffffffaa;}
+  html,body{height:100%;margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;}
+  body{display:flex;align-items:center;justify-content:center;background: linear-gradient(180deg,var(--bg1),var(--bg2));color:#fff;-webkit-tap-highlight-color: transparent;}
+  #gameWrap{width:100%;max-width:720px;height:100vh;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;box-sizing:border-box;padding:10px;}
+  canvas{display:block;border-radius:10px;background:linear-gradient(180deg,#0f1b2a,#122233);width:100%;height:auto;touch-action:none;}
+  .hud{display:flex;justify-content:space-between;align-items:center;padding:8px 6px;font-size:14px;color:var(--ui);}
+  .counter{background:#00000030;padding:6px 10px;border-radius:8px;backdrop-filter: blur(4px);}
+  .controls{display:flex;gap:12px;justify-content:center;padding:12px 0;}
+  .btn{width:64px;height:64px;border-radius:12px;background:#ffffff10;border:1px solid #ffffff18;display:flex;align-items:center;justify-content:center;font-size:28px;-webkit-user-select:none; user-select:none; touch-action: manipulation;}
+  .btn:active{transform:translateY(2px);opacity:0.95;}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .5s;}
+  .final{width:90%;max-width:520px;padding:22px;border-radius:14px;background:linear-gradient(180deg,#ffffff10,#ffffff06);backdrop-filter: blur(6px);text-align:center;color:#fff;font-size:28px;font-weight:700;pointer-events:auto;}
+  .sub{font-size:14px;font-weight:400;margin-top:8px;opacity:0.9}
+  .playAgain{margin-top:16px;padding:10px 14px;border-radius:10px;background:#fff;color:#111;font-weight:700;border:none;font-size:16px;}
+  @media (max-width:420px){.btn{width:56px;height:56px;font-size:24px;}.final{font-size:22px;padding:18px}}
+</style>
+</head>
+<body>
+<div id="gameWrap">
+  <div class="hud">
+    <div class="counter">Items: <span id="items">0</span>/5</div>
+  </div>
+  <div style="position:relative;flex:1;display:flex;">
+    <canvas id="c"></canvas>
+    <div id="overlay" class="overlay" aria-hidden="true">
+      <div class="final" id="finalCard" role="dialog" aria-modal="true" style="opacity:0;transform:scale(.98);transition:all .6s;">
+        <div style="font-size:34px;font-weight:900">Happy Birthday!</div>
+        <div class="sub">Thanks for playing this tiny pixel surprise.</div>
+        <button class="playAgain" id="replayBtn">Play again</button>
+      </div>
+    </div>
+  </div>
+  <div class="controls" style="padding-bottom:18px;">
+    <div id="leftBtn" class="btn">◀</div>
+    <div id="rightBtn" class="btn">▶</div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d',{alpha:false});
+let DPR = Math.min(window.devicePixelRatio||1,2);
+function resizeCanvas(){
+  const wrap = document.getElementById('gameWrap');
+  const w = Math.min(wrap.clientWidth - 20,720);
+  const h = Math.round(w*9/16);
+  canvas.style.width=w+'px'; canvas.style.height=h+'px';
+  canvas.width = Math.floor(w*DPR); canvas.height = Math.floor(h*DPR);
+  ctx.imageSmoothingEnabled=false;
+}
+window.addEventListener('resize',()=>{DPR=Math.min(window.devicePixelRatio||1,2);resizeCanvas();});
+resizeCanvas();
+let w=canvas.width,h=canvas.height;
+function syncWH(){w=canvas.width;h=canvas.height;}
+syncWH();
+
+const G={
+  player:{x:20,y:0,w:12*DPR,h:16*DPR,speed:140*DPR,frame:0},
+  items:[],
+  collected:0,
+  target:5,
+  running:true,
+  showFinal:false
+};
+
+const itemsCount=G.target;
+function drawPixelRect(x,y,wid,hei,color){ctx.fillStyle=color;ctx.fillRect(Math.round(x),Math.round(y),Math.round(wid),Math.round(hei));}
+
+function drawPlayer(p){
+  const px=Math.round(p.x),py=Math.round(p.y);
+  const pw=p.w,ph=p.h;
+  ctx.fillStyle='#00000044'; ctx.fillRect(px,py+ph-2*DPR,pw,2*DPR);
+  ctx.fillStyle='#ffd27f'; ctx.fillRect(px+2*DPR,py+2*DPR,pw-4*DPR,ph-6*DPR);
+  ctx.fillStyle='#ffefc8'; ctx.fillRect(px+3*DPR,py-6*DPR,pw-6*DPR,6*DPR);
+  ctx.fillStyle='#111';
+  if(Math.floor(p.frame/10)%30===0){
+    ctx.fillRect(px+4*DPR,py-3*DPR,3*DPR,1*DPR); ctx.fillRect(px+pw-7*DPR,py-3*DPR,3*DPR,1*DPR);
+  } else {
+    ctx.fillRect(px+4*DPR,py-5*DPR,2*DPR,2*DPR); ctx.fillRect(px+pw-6*DPR,py-5*DPR,2*DPR,2*DPR);
+  }
+  p.frame++;
+}
+
+function spawnItems(){
+  G.items=[];
+  const margin=12*DPR,iw=10*DPR,ih=10*DPR;
+  for(let i=0;i<itemsCount;i++){
+    const x=margin+Math.random()*(w-margin*2-iw);
+    const y=Math.floor(h*0.2+Math.random()*(h*0.6));
+    const col=['#ff6b6b','#ffd166','#6bf0c3','#9b5cff','#8ecae6'][i%5];
+    G.items.push({x,y,w:iw,h:ih,col,id:i,picked:false});
+  }
+}
+
+function rectOverlap(a,b){return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;}
+
+function resetGame(){
+  G.player.x=(w/2)-G.player.w/2;
+  G.player.y=h-G.player.h-12*DPR;
+  G.player.frame=0;
+  G.collected=0;
+  G.running=true;
+  G.showFinal=false;
+  document.getElementById('items').textContent=G.collected;
+  spawnItems();
+}
+resetGame();
+
+let moveLeft=false,moveRight=false,moveUp=false,moveDown=false;
+const leftBtn=document.getElementById('leftBtn');
+const rightBtn=document.getElementById('rightBtn');
+
+const upBtn=document.createElement('div');
+const downBtn=document.createElement('div');
+upBtn.className=downBtn.className='btn';
+upBtn.style.position=downBtn.style.position='fixed';
+upBtn.style.right='80px'; upBtn.style.bottom='140px';
+downBtn.style.right='80px'; downBtn.style.bottom='60px';
+upBtn.textContent='▲'; downBtn.textContent='▼';
+document.body.appendChild(upBtn); document.body.appendChild(downBtn);
+
+// معکوس کردن جهت‌ها
+leftBtn.addEventListener('touchstart',e=>{e.preventDefault(); moveRight=true;});
+leftBtn.addEventListener('touchend',e=>{e.preventDefault(); moveRight=false;});
+rightBtn.addEventListener('touchstart',e=>{e.preventDefault(); moveLeft=true;});
+rightBtn.addEventListener('touchend',e=>{e.preventDefault(); moveLeft=false;});
+upBtn.addEventListener('touchstart',e=>{e.preventDefault(); moveDown=true;});
+upBtn.addEventListener('touchend',e=>{e.preventDefault(); moveDown=false;});
+downBtn.addEventListener('touchstart',e=>{e.preventDefault(); moveUp=true;});
+downBtn.addEventListener('touchend',e=>{e.preventDefault(); moveUp=false;});
+
+[leftBtn,rightBtn,upBtn,downBtn].forEach(btn=>{
+  btn.addEventListener('mousedown',()=>{if(btn===leftBtn) moveRight=true; if(btn===rightBtn) moveLeft=true; if(btn===upBtn) moveDown=true; if(btn===downBtn) moveUp=true;});
+  btn.addEventListener('mouseup',()=>{if(btn===leftBtn) moveRight=false; if(btn===rightBtn) moveLeft=false; if(btn===upBtn) moveDown=false; if(btn===downBtn) moveUp=false;});
+});
+
+window.addEventListener('keydown',(e)=>{
+  if(e.key.includes('Arrow')) e.preventDefault();
+  if(e.key==='ArrowLeft') moveRight=true;
+  if(e.key==='ArrowRight') moveLeft=true;
+  if(e.key==='ArrowUp') moveDown=true;
+  if(e.key==='ArrowDown') moveUp=true;
+});
+window.addEventListener('keyup',(e)=>{
+  if(e.key==='ArrowLeft') moveRight=false;
+  if(e.key==='ArrowRight') moveLeft=false;
+  if(e.key==='ArrowUp') moveDown=false;
+  if(e.key==='ArrowDown') moveUp=false;
+});
+
+let audioCtx=null;
+function ensureAudio(){if(!audioCtx) audioCtx=new(window.AudioContext||window.webkitAudioContext)();}
+function playNote(f,when=0,duration=0.5,velocity=0.9){
+  ensureAudio();
+  const ac=audioCtx;
+  const o=ac.createOscillator();
+  const gainNode=ac.createGain();
+  const filter=ac.createBiquadFilter();
+  o.type='triangle'; o.frequency.value=f;
+  const o2=ac.createOscillator(); o2.type='sine'; o2.frequency.value=f*2;
+  const g2=ac.createGain(); g2.gain.value=0.001;
+  filter.type='lowpass'; filter.frequency.value=9000; filter.Q.value=0.6;
+  const env=ac.createGain(); env.gain.value=0.0001;
+  o.connect(env); o2.connect(g2); g2.connect(env); env.connect(filter); filter.connect(gainNode); gainNode.connect(ac.destination);
+  const t0=ac.currentTime+when;
+  const attack=0.005; const decay=Math.min(0.15,duration*0.3); const sustain=0.001;
+  env.gain.setValueAtTime(0.0001,t0); env.gain.linearRampToValueAtTime(velocity,t0+attack);
+  env.gain.exponentialRampToValueAtTime(sustain,t0+attack+decay);
+  env.gain.setValueAtTime(sustain,t0+duration-0.02);
+  env.gain.exponentialRampToValueAtTime(0.0001,t0+duration+0.02);
+  o.start(t0); o.stop(t0+duration+0.05); o2.start(t0); o2.stop(t0+duration+0.05);
+}
+function popSound(){playNote(800,0,0.06,0.25); playNote(1200,0.02,0.06,0.18);}
+const notes=[{f:261.63,d:0.5},{f:261.63,d:0.5},{f:293.66,d:1},{f:261.63,d:1},{f:349.23,d:1},{f:329.63,d:2},{f:261.63,d:0.5},{f:261.63,d:0.5},{f:293.66,d:1},{f:261.63,d:1},{f:392,d:1},{f:349.23,d:2},{f:261.63,d:0.5},{f:261.63,d:0.5},{f:523.25,d:1},{f:440,d:1},{f:349.23,d:1},{f:329.63,d:1},{f:293.66,d:2},{f:466.16,d:0.5},{f:466.16,d:0.5},{f:440,d:1},{f:349.23,d:1},{f:392,d:1},{f:349.23,d:2}];
+function playMelody(){ensureAudio(); let t=0; for(const n of notes){playNote(n.f,t,n.d*0.9,0.9); t+=n.d*0.9;}}
+
+function update(dt){
+  if(!G.running) return;
+  const p=G.player;
+  const hor=((moveRight?1:0)-(moveLeft?1:0));
+  const ver=((moveDown?1:0)-(moveUp?1:0));
+  p.x+=hor*p.speed*(dt/1000); p.y+=ver*p.speed*(dt/1000);
+  if(p.x<4*DPR)p.x=4*DPR; if(p.x+p.w>w-4*DPR)p.x=w-4*DPR-p.w;
+  if(p.y<4*DPR)p.y=4*DPR; if(p.y+p.h>h-36*DPR)p.y=h-36*DPR-p.h;
+
+  for(const it of G.items){if(it.picked) continue; const playerBox={x:p.x,y:p.y,w:p.w,h:p.h}; const itBox={x:it.x,y:it.y,w:it.w,h:it.h};
+  if(rectOverlap(playerBox,itBox)){it.picked=true; G.collected++; document.getElementById('items').textContent=G.collected; popSound(); it.y=h+40*DPR;}}
+  if(G.collected>=G.target){G.running=false; showFinal(true);}
+}
+
+function draw(){
+  syncWH(); ctx.clearRect(0,0,w,h); ctx.fillStyle='#0e1a27'; ctx.fillRect(0,0,w,h);
+  const groundH=36*DPR; ctx.fillStyle='#0d1720'; ctx.fillRect(0,h-groundH,w,groundH);
+  for(const it of G.items){if(it.picked) continue; drawPixelRect(Math.round(it.x),Math.round(it.y),it.w,it.h,it.col); ctx.fillStyle='#ffffff33'; ctx.fillRect(Math.round(it.x)+2*DPR,Math.round(it.y)+2*DPR,2*DPR,1*DPR);}
+  drawPlayer(G.player);
+}
+
+function showFinal(didWin){const overlay=document.getElementById('overlay'); const finalCard=document.getElementById('finalCard');
+overlay.style.pointerEvents='auto'; overlay.style.opacity='1'; setTimeout(()=>{finalCard.style.opacity='1'; finalCard.style.transform='scale(1)';},40); G.showFinal=true; setTimeout(()=>{try{playMelody();}catch(e){}},200);}
+
+function loop(now){const dt=now-(G.lastTime||now); G.lastTime=now; update(dt); draw(); requestAnimationFrame(loop);}
+requestAnimationFrame(loop);
+
+window.addEventListener('orientationchange',()=>{setTimeout(()=>{resizeCanvas(); resetGame();},300);});
+
+document.getElementById('replayBtn').addEventListener('click',()=>{
+  if(audioCtx){try{audioCtx.close();}catch(e){} audioCtx=null;}
+  const overlay=document.getElementById('overlay'); const finalCard=document.getElementById('finalCard');
+  finalCard.style.opacity='0'; finalCard.style.transform='scale(.98)'; setTimeout(()=>{overlay.style.opacity='0'; overlay.style.pointerEvents='none';},300);
+  resetGame();
+});
+
+// init player
+G.player.w=16*DPR; G.player.h=18*DPR; G.player.speed=160*DPR;
+G.player.x=(w/2)-G.player.w/2; G.player.y=h-G.player.h-40*DPR;
+spawnItems();
+
+// start audio on first interaction
+let started=false; ['touchstart','mousedown','keydown'].forEach(ev=>{window.addEventListener(ev,function startOnce(){if(!started){ensureAudio(); popSound(); started=true;} window.removeEventListener(ev,startOnce);});});
+</script>
+</body>
+</html>
